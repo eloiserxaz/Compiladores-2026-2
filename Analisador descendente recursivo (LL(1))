@@ -1,0 +1,132 @@
+! Gramatica transformada: 
+!   S  -> a [ A ] S' 
+!   S' -> [ A ] S' | lambda 
+!   A  -> B | S 
+!   B  -> C B' 
+!   B' -> : C | lambda 
+!   C  -> c | lambda 
+program analisador_ll1 
+implicit none 
+character(len=256) :: entrada 
+integer :: pos, n, i 
+logical :: falhou 
+character(len=12) :: testes(3) 
+testes(1) = 'a[c:c][]' 
+testes(2) = 'a[c:c:c]' 
+testes(3) = 'a[a[c]]' 
+do i = 1, 3 
+entrada = testes(i) 
+n = len_trim(entrada) 
+pos = 1 
+falhou = .false. 
+print '(A,A)', 'Entrada: ', trim(entrada) 
+call proc_S() 
+if (.not. falhou .and. prox() /= '
+')𝑐𝑎𝑙𝑙𝑒𝑟𝑟𝑜('
+if (.not. falhou) print '(A)', '  -> ACEITA' 
+print * 
+end do 
+') 
+contains 
+ 
+  ! Simbolo de lookahead ('$' = fim da entrada) 
+  function prox() result(ch) 
+    character(len=1) :: ch 
+    if (pos > n) then 
+      ch = '$' 
+    else 
+      ch = entrada(pos:pos) 
+    end if 
+  end function prox 
+ 
+  subroutine casa(esperado) 
+    character(len=1), intent(in) :: esperado 
+    if (falhou) return 
+    if (prox() == esperado) then 
+      pos = pos + 1 
+    else 
+      call erro(esperado) 
+    end if 
+  end subroutine casa 
+ 
+  subroutine erro(esperado) 
+    character(len=*), intent(in) :: esperado 
+    if (falhou) return 
+    falhou = .true. 
+    print '(A,I0,A,A,A,A,A)', '  -> ERRO no caractere ', pos, ': encontrado "', prox(), & 
+          '", esperado "', esperado, '"' 
+  end subroutine erro 
+ 
+  ! S -> a [ A ] S' 
+  recursive subroutine proc_S() 
+    if (falhou) return 
+    if (prox() == 'a') then 
+      call casa('a'); call casa('['); call proc_A(); call casa(']'); call proc_Sl() 
+    else 
+      call erro('a') 
+    end if 
+  end subroutine proc_S 
+ 
+  ! S' -> [ A ] S' | lambda   (FOLLOW(S') = { ], $ }) 
+  recursive subroutine proc_Sl() 
+    if (falhou) return 
+    select case (prox()) 
+    case ('[') 
+      call casa('['); call proc_A(); call casa(']'); call proc_Sl() 
+    case (']', '$') 
+      continue 
+    case default 
+      call erro('[, ] ou $') 
+    end select 
+  end subroutine proc_Sl 
+ 
+  ! A -> B | S 
+  recursive subroutine proc_A() 
+    if (falhou) return 
+    select case (prox()) 
+    case ('c', ':', ']') 
+      call proc_B() 
+    case ('a') 
+      call proc_S() 
+    case default 
+      call erro('c, :, a ou ]') 
+    end select 
+  end subroutine proc_A 
+ 
+  ! B -> C B' 
+  subroutine proc_B() 
+    if (falhou) return 
+    select case (prox()) 
+    case ('c', ':', ']') 
+      call proc_C(); call proc_Bl() 
+    case default 
+      call erro('c, : ou ]') 
+    end select 
+  end subroutine proc_B 
+ 
+  ! B' -> : C | lambda   (FOLLOW(B') = { ] }) 
+  subroutine proc_Bl() 
+    if (falhou) return 
+    select case (prox()) 
+    case (':') 
+      call casa(':'); call proc_C() 
+    case (']') 
+      continue 
+    case default 
+      call erro(': ou ]') 
+    end select 
+  end subroutine proc_Bl 
+ 
+  ! C -> c | lambda   (FOLLOW(C) = { :, ] }) 
+  subroutine proc_C() 
+    if (falhou) return 
+    select case (prox()) 
+    case ('c') 
+      call casa('c') 
+    case (':', ']') 
+      continue 
+    case default 
+      call erro('c, : ou ]') 
+    end select 
+  end subroutine proc_C 
+end program analisador_ll1
