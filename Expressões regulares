@@ -1,0 +1,94 @@
+! Reconhece listas de autores de referências bibliográficas com a biblioteca
+! de expressões regulares POSIX (regcomp/regexec, da libc) chamada via
+! iso_c_binding.
+!
+! Compilar:  gfortran -o reconhece_referencias reconhece_referencias.f90
+! Executar:  ./reconhece_referencias
+program reconhece_referencias
+  use, intrinsic :: iso_c_binding
+  implicit none
+
+  interface
+    function regcomp(preg, padrao, cflags) bind(C, name="regcomp")
+      import :: c_int, c_int64_t, c_char
+      integer(c_int64_t), intent(inout) :: preg(*)
+      character(kind=c_char), intent(in) :: padrao(*)
+      integer(c_int), value :: cflags
+      integer(c_int) :: regcomp
+    end function regcomp
+
+    function regexec(preg, texto, nmatch, pmatch, eflags) bind(C, name="regexec")
+      import :: c_int, c_int64_t, c_char, c_size_t, c_ptr
+      integer(c_int64_t), intent(in) :: preg(*)
+      character(kind=c_char), intent(in) :: texto(*)
+      integer(c_size_t), value :: nmatch
+      type(c_ptr), value :: pmatch
+      integer(c_int), value :: eflags
+      integer(c_int) :: regexec
+    end function regexec
+
+    subroutine regfree(preg) bind(C, name="regfree")
+      import :: c_int64_t
+      integer(c_int64_t), intent(inout) :: preg(*)
+    end subroutine regfree
+  end interface
+
+  integer(c_int), parameter :: REG_EXTENDED = 1_c_int
+  integer(c_int), parameter :: REG_NOSUB    = 8_c_int
+
+  ! ---- definições regulares (cada uma corresponde a uma definição do relatório)
+  character(len=*), parameter :: LETRA = "([A-Z]|Á|É|Í|Ó|Ú|Â|Ê|Ô|Ã|Õ|Ç)"
+  character(len=*), parameter :: SUFIXO = "(FILHO|NETO|NETA|JUNIOR|JÚNIOR)"
+  character(len=*), parameter :: INFIXO = "(de|da|do|e)\."
+
+  character(len=2000) :: sobrenome, nome, inicial, iniciais, autor, padrao
+  integer(c_int64_t) :: preg(128)      ! espaço de sobra para o regex_t
+  integer(c_int) :: rc
+  character(len=100) :: casos(8)
+  logical :: esperado(8), aceita
+  integer :: i, acertos
+
+  ! ---- monta a expressão regular a partir das definições
+  sobrenome = LETRA // LETRA // "+"
+  nome      = trim(sobrenome) // "( " // SUFIXO // ")?"
+  inicial   = LETRA // "\."
+  iniciais  = trim(inicial) // "( (" // trim(inicial) // "|" // INFIXO // "))*"
+  autor     = trim(nome) // ", " // trim(iniciais)
+  padrao    = "^" // trim(autor) // "(( " // trim(autor) // ")*| et al\.)$"
+
+  rc = regcomp(preg, trim(padrao) // c_null_char, REG_EXTENDED + REG_NOSUB)
+  if (rc /= 0) then
+    print *, "Erro ao compilar a expressao regular."
+    stop 1
+  end if
+
+  ! ---- 4 exemplos corretos
+  casos(1) = "ROCHA, V. E. de. A."                                   ! um autor, infixo "de."
+  casos(2) = "DUARTE, A. L. do. N. S. LOPES, G. de. M. GOMES, J. S." ! tres autores
+  casos(3) = "ALVES FILHO, S. et al."                                ! sufixo + et al.
+  casos(4) = "SOUZA, J. da. S. e. LOPES, G."                         ! infixos "da." e "e."
+  ! ---- 4 exemplos incorretos
+  casos(5) = "Rocha, V. E. de. A."                    ! sobrenome em minusculas
+  casos(6) = "ROCHA V. E. de. A."                     ! falta a virgula
+  casos(7) = "LOPES, G. de M."                        ! infixo sem ponto
+  casos(8) = "LOPES, G. et al. GOMES, J."             ! et al. seguido de outro autor
+  esperado = [ .true., .true., .true., .true., .false., .false., .false., .false. ]
+
+  print '(A)', "Expressao regular (POSIX ERE):"
+  print '(A)', trim(padrao)
+  print *
+  acertos = 0
+  do i = 1, 8
+    aceita = (regexec(preg, trim(casos(i)) // c_null_char, 0_c_size_t, c_null_ptr, 0_c_int) == 0)
+    if (aceita) then
+      print '(A,I0,A,A)', "Caso ", i, ": ACEITA     -> ", trim(casos(i))
+    else
+      print '(A,I0,A,A)', "Caso ", i, ": REJEITADA  -> ", trim(casos(i))
+    end if
+    if (aceita .eqv. esperado(i)) acertos = acertos + 1
+  end do
+  print *
+  print '(A,I0,A)', "Resultado conforme o esperado em ", acertos, " de 8 casos."
+
+  call regfree(preg)
+end program reconhece_referencias
